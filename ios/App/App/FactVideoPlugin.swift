@@ -121,15 +121,23 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
     private func compose(source: URL, headImg: UIImage, overlay: UIImage?,
                          spotX: Double, spotY: Double, spotR: Double,
                          width: Int, height: Int, muted: Bool) throws -> URL {
-        let asset = AVURLAsset(url: source)
+        // Fully native-path based: source is a local Documents file copied by
+        // the picker. No JS fetch / convertFileSrc bytes are involved.
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: source.path) else {
+            throw ExportError.writerFailed("source file missing: \(source.lastPathComponent)")
+        }
+        let srcSize = ((try? fm.attributesOfItem(atPath: source.path)[.size]) as? Int) ?? 0
+        guard srcSize > 0 else { throw ExportError.writerFailed("source file empty (0 bytes)") }
+        let asset = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let vTrack = asset.tracks(withMediaType: .video).first else { throw ExportError.noVideoTrack }
         let aTrack = muted ? nil : asset.tracks(withMediaType: .audio).first
         let duration = asset.duration
         let transform = vTrack.preferredTransform
 
-        let outURL = FileManager.default.temporaryDirectory
+        let outURL = fm.temporaryDirectory
             .appendingPathComponent("fact-video-\(Int(Date().timeIntervalSince1970)).mp4")
-        try? FileManager.default.removeItem(at: outURL)
+        try? fm.removeItem(at: outURL)
         let writer = try AVAssetWriter(outputURL: outURL, fileType: .mp4)
 
         let vSettings: [String: Any] = [
@@ -139,6 +147,7 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: width >= 720 ? 5_000_000 : 2_500_000,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                AVVideoExpectedSourceFrameRateKey: 30,
             ],
         ]
         let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: vSettings)
@@ -150,42 +159,58 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                 kCVPixelBufferWidthKey as String: width,
                 kCVPixelBufferHeightKey as String: height,
             ])
+        guard writer.canAdd(vInput) else { throw ExportError.writerFailed("cannot add video input") }
         writer.add(vInput)
 
+        // Re-encode audio to AAC (passthrough of MOV/other audio into MP4 is a
+        // common AVFoundation failure). Reader decodes to PCM below.
         var aInput: AVAssetWriterInput?
-        if let aTrack = aTrack {
-            let hint = aTrack.formatDescriptions.first as! CMFormatDescription
-            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: hint)
+        if aTrack != nil {
+            let aSettings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 44100,
+                AVNumberOfChannelsKey: 2,
+                AVEncoderBitRateKey: 128000,
+            ]
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aSettings)
             input.expectsMediaDataInRealTime = false
-            writer.add(input)
-            aInput = input
+            if writer.canAdd(input) { writer.add(input); aInput = input }
         }
 
-        // Readers (separate instances per track for thread safety)
-        let vReader = try AVAssetReader(asset: asset)
+        // ONE reader for both tracks, ONE interleaved loop. The previous two
+        // requestMediaDataWhenReady queues let audio race far ahead of the
+        // slow per-frame video render, overflowing the muxer interleave
+        // buffer -> AVFoundation "A network error occurred" (-11800 family).
+        let reader = try AVAssetReader(asset: asset)
         let vOutput = AVAssetReaderTrackOutput(track: vTrack, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
         ])
         vOutput.alwaysCopiesSampleData = false
-        vReader.add(vOutput)
-
-        var aReader: AVAssetReader?
+        reader.add(vOutput)
         var aOutput: AVAssetReaderTrackOutput?
-        if let aTrack = aTrack {
-            let r = try AVAssetReader(asset: AVURLAsset(url: source))
-            let t = r.asset.tracks(withMediaType: .audio).first ?? aTrack
-            let o = AVAssetReaderTrackOutput(track: t, outputSettings: nil)
+        if let aTrack = aTrack, aInput != nil {
+            let o = AVAssetReaderTrackOutput(track: aTrack, outputSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 44100,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+            ])
             o.alwaysCopiesSampleData = false
-            r.add(o)
-            aReader = r; aOutput = o
+            reader.add(o)
+            aOutput = o
         }
 
         guard writer.startWriting() else {
-            throw ExportError.writerFailed(writer.error?.localizedDescription ?? "writer failed to start")
+            throw ExportError.writerFailed(detail(writer.error, "writer failed to start"))
         }
         writer.startSession(atSourceTime: .zero)
-        vReader.startReading()
-        aReader?.startReading()
+        guard reader.startReading() else {
+            writer.cancelWriting()
+            throw ExportError.writerFailed(detail(reader.error, "reader failed to start"))
+        }
 
         let size = CGSize(width: width, height: height)
         let cx = CGFloat(spotX) * size.width
@@ -194,65 +219,101 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         let circle = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
         let totalSec = max(CMTimeGetSeconds(duration), 0.01)
 
-        let group = DispatchGroup()
-        let vQueue = DispatchQueue(label: "factvideo.video")
-        let aQueue = DispatchQueue(label: "factvideo.audio")
-
-        group.enter()
+        var firstPTS: CMTime?
+        var lastVideoPTS = CMTime.zero
+        var videoDone = false
+        var audioDone = (aOutput == nil || aInput == nil)
+        var pendingAudio: CMSampleBuffer?
         var frameCount = 0
-        vInput.requestMediaDataWhenReady(on: vQueue) {
-            while vInput.isReadyForMoreMediaData {
-                if self.cancelled {
-                    vInput.markAsFinished(); group.leave(); return
-                }
-                guard let sample = vOutput.copyNextSampleBuffer(),
-                      let px = CMSampleBufferGetImageBuffer(sample) else {
-                    vInput.markAsFinished(); group.leave(); return
-                }
-                let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-                if let frame = self.renderFrame(px: px, transform: transform, headImg: headImg,
-                                                overlay: overlay, size: size, circle: circle),
-                   let pool = adaptor.pixelBufferPool,
-                   let buffer = self.pixelBuffer(from: frame, pool: pool, size: size) {
-                    adaptor.append(buffer, withPresentationTime: pts)
-                }
-                frameCount += 1
-                if frameCount % 10 == 0 {
-                    let p = min(1.0, CMTimeGetSeconds(pts) / totalSec)
-                    self.notifyListeners("exportProgress", data: ["progress": p])
+        var appendFailures = 0
+
+        while !videoDone || !audioDone {
+            if cancelled {
+                reader.cancelReading(); writer.cancelWriting()
+                try? fm.removeItem(at: outURL)
+                throw ExportError.cancelled
+            }
+            if writer.status == .failed {
+                reader.cancelReading()
+                throw ExportError.writerFailed(detail(writer.error, "writer failed"))
+            }
+            var progressed = false
+
+            if !videoDone && vInput.isReadyForMoreMediaData {
+                if let sample = vOutput.copyNextSampleBuffer(),
+                   let px = CMSampleBufferGetImageBuffer(sample) {
+                    var pts = CMSampleBufferGetPresentationTimeStamp(sample)
+                    if firstPTS == nil { firstPTS = pts }
+                    pts = CMTimeSubtract(pts, firstPTS!)
+                    if CMTimeCompare(pts, lastVideoPTS) < 0 { pts = lastVideoPTS }
+                    if let frame = renderFrame(px: px, transform: transform, headImg: headImg,
+                                               overlay: overlay, size: size, circle: circle),
+                       let pool = adaptor.pixelBufferPool,
+                       let buffer = pixelBuffer(from: frame, pool: pool, size: size) {
+                        if adaptor.append(buffer, withPresentationTime: pts) {
+                            lastVideoPTS = pts
+                        } else { appendFailures += 1 }
+                    }
+                    frameCount += 1
+                    if frameCount % 10 == 0 {
+                        notifyListeners("exportProgress",
+                                        data: ["progress": min(1.0, CMTimeGetSeconds(pts) / totalSec)])
+                    }
+                    progressed = true
+                } else {
+                    vInput.markAsFinished(); videoDone = true; progressed = true
                 }
             }
-        }
 
-        if let aInput = aInput, let aOutput = aOutput {
-            group.enter()
-            aInput.requestMediaDataWhenReady(on: aQueue) {
-                while aInput.isReadyForMoreMediaData {
-                    if self.cancelled {
-                        aInput.markAsFinished(); group.leave(); return
+            // Audio only up to ~1s ahead of video: keeps muxer interleaved.
+            if !audioDone, let aInput = aInput, let aOutput = aOutput, aInput.isReadyForMoreMediaData {
+                if pendingAudio == nil { pendingAudio = aOutput.copyNextSampleBuffer() }
+                if let sample = pendingAudio {
+                    var pts = CMSampleBufferGetPresentationTimeStamp(sample)
+                    if let f = firstPTS { pts = CMTimeSubtract(pts, f) }
+                    let ahead = CMTimeGetSeconds(CMTimeSubtract(pts, lastVideoPTS))
+                    if videoDone || ahead <= 1.0 {
+                        // Re-stamp with normalized PTS
+                        var timing = CMSampleTimingInfo(
+                            duration: CMSampleBufferGetDuration(sample),
+                            presentationTimeStamp: CMTimeMaximum(pts, .zero),
+                            decodeTimeStamp: .invalid)
+                        var stamped: CMSampleBuffer?
+                        CMSampleBufferCreateCopyWithNewTiming(
+                            allocator: kCFAllocatorDefault, sampleBuffer: sample,
+                            sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                            sampleBufferOut: &stamped)
+                        if !aInput.append(stamped ?? sample) { appendFailures += 1 }
+                        pendingAudio = nil
+                        progressed = true
                     }
-                    guard let sample = aOutput.copyNextSampleBuffer() else {
-                        aInput.markAsFinished(); group.leave(); return
-                    }
-                    aInput.append(sample)
+                } else {
+                    aInput.markAsFinished(); audioDone = true; progressed = true
                 }
             }
+
+            if !progressed { Thread.sleep(forTimeInterval: 0.005) }
         }
 
-        group.wait()
-        if cancelled {
+        if reader.status == .failed {
             writer.cancelWriting()
-            try? FileManager.default.removeItem(at: outURL)
-            throw ExportError.cancelled
+            throw ExportError.writerFailed(detail(reader.error, "reader failed"))
         }
         let sem = DispatchSemaphore(value: 0)
         writer.finishWriting { sem.signal() }
         sem.wait()
         guard writer.status == .completed else {
-            throw ExportError.writerFailed(writer.error?.localizedDescription ?? "export failed")
+            throw ExportError.writerFailed(detail(writer.error, "export failed"))
         }
         notifyListeners("exportProgress", data: ["progress": 1.0])
         return outURL
+    }
+
+    private func detail(_ error: Error?, _ fallback: String) -> String {
+        guard let e = error as NSError? else { return fallback }
+        let under = (e.userInfo[NSUnderlyingErrorKey] as? NSError)
+            .map { " underlying \($0.domain) \($0.code)" } ?? ""
+        return "\(fallback) [\(e.domain) \(e.code)] \(e.localizedDescription)\(under)"
     }
 
     private func renderFrame(px: CVPixelBuffer, transform: CGAffineTransform, headImg: UIImage,
