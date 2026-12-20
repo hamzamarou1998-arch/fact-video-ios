@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Fact Video";
+"NSPhotoLibraryUsageDescription" = "Fact Video lets you pick a video from your library to place inside the head template. It is processed on your device and never uploaded.";
+"NSPhotoLibraryAddUsageDescription" = "Fact Video saves your exported video to your library only when you choose Save Video.";

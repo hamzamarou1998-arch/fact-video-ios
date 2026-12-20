@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Fact Video";
+"NSPhotoLibraryUsageDescription" = "Fact Video vous permet de choisir une vidéo de votre bibliothèque pour la placer dans le modèle de tête. Elle est traitée sur votre appareil et jamais envoyée.";
+"NSPhotoLibraryAddUsageDescription" = "Fact Video enregistre votre vidéo exportée dans votre bibliothèque uniquement lorsque vous choisissez Enregistrer.";
