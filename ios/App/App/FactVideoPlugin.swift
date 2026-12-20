@@ -296,47 +296,31 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         return (session, outURL)
     }
 
-    // Overlay layers (CoreAnimation coords: origin bottom-left).
-    // Order: black bg, video layer, head-with-circular-hole, ring, text.
-    // The punched head covers everything outside the circle, so the video
-    // is clipped to the circle without relying on layer masks.
+    // Overlay as ONE pre-rendered image (head with circular hole + ring +
+    // text) via additionalLayer/asTrackID. The postProcessingAsVideoLayer
+    // variant hangs/crashes in the simulator (known AVFoundation bug,
+    // works on device); additionalLayer works on both.
     private func makeAnimationTool(size: CGSize, headImg: UIImage, overlay: UIImage?,
                                    circleTop: CGRect) -> AVVideoCompositionCoreAnimationTool {
-        let parent = CALayer()
-        parent.frame = CGRect(origin: .zero, size: size)
-        parent.backgroundColor = UIColor.black.cgColor
-        parent.isGeometryFlipped = true
-
-        let videoLayer = CALayer()
-        videoLayer.frame = CGRect(origin: .zero, size: size)
-        parent.addSublayer(videoLayer)
-
-        if let holed = headWithHole(headImg, size: size, circle: circleTop),
-           let cg = holed.cgImage {
-            let headLayer = CALayer()
-            headLayer.frame = CGRect(origin: .zero, size: size)
-            headLayer.contents = cg
-            headLayer.contentsGravity = .resize
-            parent.addSublayer(headLayer)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let img = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            if let holed = headWithHole(headImg, size: size, circle: circleTop) {
+                holed.draw(in: CGRect(origin: .zero, size: size))
+            }
+            let cg = ctx.cgContext
+            cg.setStrokeColor(UIColor(white: 1, alpha: 0.9).cgColor)
+            cg.setLineWidth(max(2, size.width / 180))
+            cg.strokeEllipse(in: circleTop)
+            overlay?.draw(in: CGRect(origin: .zero, size: size))
         }
-
-        let ring = CAShapeLayer()
-        ring.frame = CGRect(origin: .zero, size: size)
-        ring.path = UIBezierPath(ovalIn: circleTop).cgPath
-        ring.fillColor = UIColor.clear.cgColor
-        ring.strokeColor = UIColor(white: 1, alpha: 0.9).cgColor
-        ring.lineWidth = max(2, size.width / 180)
-        parent.addSublayer(ring)
-
-        if let overlay = overlay, let cg = overlay.cgImage {
-            let textLayer = CALayer()
-            textLayer.frame = CGRect(origin: .zero, size: size)
-            textLayer.contents = cg
-            textLayer.contentsGravity = .resize
-            parent.addSublayer(textLayer)
-        }
-        return AVVideoCompositionCoreAnimationTool(
-            postProcessingAsVideoLayer: videoLayer, in: parent)
+        let layer = CALayer()
+        layer.frame = CGRect(origin: .zero, size: size)
+        layer.contents = img.cgImage
+        layer.contentsGravity = .resize
+        layer.isGeometryFlipped = true
+        return AVVideoCompositionCoreAnimationTool(additionalLayer: layer, asTrackID: 3)
     }
 
     private func headWithHole(_ headImg: UIImage, size: CGSize, circle: CGRect) -> UIImage? {
