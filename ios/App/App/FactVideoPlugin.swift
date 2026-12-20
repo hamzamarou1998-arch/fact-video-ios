@@ -5,6 +5,7 @@ import AVFoundation
 import Photos
 import PhotosUI
 import QuartzCore
+import CoreMedia
 
 // Fact Video native plugin: pick a video, compose head template + circular
 // inner video + text overlay into an MP4 with original audio, save to
@@ -115,8 +116,9 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
     struct ExportFailure: Error { let message: String }
 
     // MARK: - Diag helpers
-    private func fourCC(_ t: CMFormatDescription?) -> String {
-        guard let t = t else { return "?" }
+    private func fourCC(_ any: Any?) -> String {
+        guard let any = any else { return "?" }
+        let t = any as! CMFormatDescription
         let code = CMFormatDescriptionGetMediaSubType(t)
         let bytes: [UInt8] = [UInt8((code >> 24) & 0xff), UInt8((code >> 16) & 0xff),
                               UInt8((code >> 8) & 0xff), UInt8(code & 0xff)]
@@ -142,12 +144,12 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                      "dur \(String(format: "%.1f", CMTimeGetSeconds(asset.duration)))s"]
         if let v = asset.tracks(withMediaType: .video).first {
             let disp = v.naturalSize.applying(v.preferredTransform)
-            parts.append("video \(fourCC(v.formatDescriptions.first as? CMFormatDescription)) "
+            parts.append("video \(fourCC(v.formatDescriptions.first)) "
                 + "\(Int(abs(disp.width)))x\(Int(abs(disp.height))) "
                 + "\(String(format: "%.0f", v.nominalFrameRate))fps")
         } else { parts.append("video NONE") }
         if let a = asset.tracks(withMediaType: .audio).first {
-            parts.append("audio \(fourCC(a.formatDescriptions.first as? CMFormatDescription))")
+            parts.append("audio \(fourCC(a.formatDescriptions.first))")
         } else { parts.append("audio NONE") }
         return parts.joined(separator: " · ")
     }
