@@ -166,7 +166,7 @@
 
 <footer>
   <span data-i18n="madeBy">صُنع بـ ❤️ من طرف</span> <a href="https://www.instagram.com/stickerat.sot" target="_blank">@stickerat.sot</a><br>
-  <span data-i18n="freeNote">جميع القوالب مجانية — بلا إعلانات</span>
+  <span data-i18n="freeNote">جميع القوالب مجانية — بلا إعلانات</span><br><span id="appVersion">v1.0.1</span>
 </footer>
 
 <script>
@@ -315,6 +315,10 @@ spotEl.addEventListener('pointermove', e => {
 
 /* ---------- video pick ---------- */
 const FV = (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.FactVideo) || null;
+if (FV && FV.addListener) FV.addListener('pickProgress', d => {
+  const pct = Math.round((d.progress || 0) * 100);
+  $('videoInfo').textContent = '⬇️ iCloud… ' + pct + '%';
+});
 $('pickVideoBtn').onclick = async () => {
   if (!FV) { $('videoInput').click(); return; }
   try {
@@ -324,10 +328,13 @@ $('pickVideoBtn').onclick = async () => {
     videoEl.src = state.videoURL; videoEl.load();
     $('spotHint').style.display = 'none';
     $('videoInfo').textContent = '✅ ' + state.videoName + (r.duration ? ' — ' + Math.round(r.duration) + ' ' + T('seconds') : '');
+    if (r.diag) { $('diagBox').style.display = 'block'; $('diagBox').textContent = r.diag; }
     $('exportBtn').disabled = false;
     videoEl.play().catch(() => {});
     $('playBtn').textContent = T('pause');
-  } catch (e) { if (!String(e && e.message).includes('cancel')) alert(T('pickError') + ': ' + (e.message || e)); }
+  } catch (e) { const m = 'stage=pick ' + ((e && e.name) || '') + ' ' + ((e && e.message) || e);
+    $('diagBox').style.display = 'block'; $('diagBox').textContent = m;
+    if (!m.includes('cancel')) alert(T('pickError') + ': ' + m); }
 };
 $('videoInput').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
@@ -409,11 +416,20 @@ $('exportBtn').onclick = async () => {
   $('progressFill').style.width = '0%';
   $('progressTxt').textContent = T('preparing');
   videoEl.pause(); $('playBtn').textContent = T('play');
+  let stage = 'fonts';
   try {
     const fast = $('qualitySel').value === 'fast';
     const W = fast ? 480 : 720, H = fast ? 854 : 1280;
-    await document.fonts.load('900 ' + state.fontSize + 'px "' + state.font + '"');
-    await document.fonts.ready;
+    // Font load must NEVER block export (v1.0.0 bug: bad font path made
+    // fonts.load reject with WebKit NetworkError 'A network error
+    // occurred.' before native export even started).
+    try {
+      await Promise.race([
+        document.fonts.load('900 ' + state.fontSize + 'px "' + state.font + '"', 'Fact فيديو'),
+        new Promise(r => setTimeout(r, 3000))
+      ]);
+    } catch (fe) { /* proceed with fallback font */ }
+    stage = 'native-export';
     const r = await FV.exportVideo({
       path: state.videoPath, head: state.head,
       spotX: state.spot.x, spotY: state.spot.y, spotR: state.spot.r,
@@ -427,7 +443,7 @@ $('exportBtn').onclick = async () => {
     $('downloadLink').style.display = 'none';
   } catch (err) {
     $('progressWrap').style.display = 'none';
-    const msg = String((err && err.message) || err);
+    const msg = 'v1.0.1 stage=' + stage + ' ' + ((err && err.name) || '') + ' ' + String((err && err.message) || err);
     $('diagBox').style.display = 'block'; $('diagBox').textContent = msg;
     if (!msg.includes('cancel')) alert(T('saveError') + ': ' + msg);
   } finally {

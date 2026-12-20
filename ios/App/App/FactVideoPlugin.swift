@@ -27,6 +27,7 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
     private var lastExportURL: URL?
     private var exportSession: AVAssetExportSession?
     private var progressTimer: Timer?
+    private var progressObserver: NSKeyValueObservation?
 
     // MARK: - Pick video (PHPicker, no library permission needed)
     @objc func pickVideo(_ call: CAPPluginCall) {
@@ -61,7 +62,7 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // MARK: - Export
     @objc func exportVideo(_ call: CAPPluginCall) {
-        guard let path = call.getString("path") else { return call.reject("path missing") }
+        guard let path = call.getString("path") else { return call.reject("stage=native-export path missing") }
         let head = call.getInt("head") ?? 1
         let spotX = call.getDouble("spotX") ?? 0.5
         let spotY = call.getDouble("spotY") ?? 0.30
@@ -70,7 +71,7 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         let height = call.getInt("height") ?? 1280
         let muted = call.getBool("muted") ?? false
         let overlay = call.getString("overlayPng").flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) }
-        guard let headImg = loadHead(head) else { return call.reject("head template \(head) not found") }
+        guard let headImg = loadHead(head) else { return call.reject("stage=native-export head template \(head) not found") }
         DispatchQueue.global(qos: .userInitiated).async {
             self.compose(source: URL(fileURLWithPath: path), headImg: headImg, overlay: overlay,
                          spotX: spotX, spotY: spotY, spotR: spotR,
@@ -372,7 +373,18 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 write("SAMPLE")
-                let sample = try makeSampleVideo()
+                let generated = try makeSampleVideo()
+                // Simulate picker import: coordinated copy into Documents,
+                // then compose from the copy (file:// sandbox path).
+                let copyDest = docs.appendingPathComponent("imported-video-test.mp4")
+                try? FileManager.default.removeItem(at: copyDest)
+                var coordErr: NSError?
+                NSFileCoordinator().coordinate(readingItemAt: generated, options: [.withoutChanges],
+                                               error: &coordErr) { readURL in
+                    try? FileManager.default.copyItem(at: readURL, to: copyDest)
+                }
+                if let coordErr = coordErr { return write("FAIL copy \(plugin.errDetail(coordErr))") }
+                let sample = copyDest
                 write("COMPOSING")
                 guard let head = plugin.loadHead(2) else { return write("FAIL head template missing") }
                 plugin.compose(source: sample, headImg: head, overlay: nil,
@@ -487,32 +499,113 @@ extension FactVideoPlugin: PHPickerViewControllerDelegate {
         picker.dismiss(animated: true)
         guard let call = pickCall else { return }
         pickCall = nil
-        guard let provider = results.first?.itemProvider else {
-            return call.reject("cancelled")
+        guard let result = results.first else { return call.reject("cancelled") }
+        // Preferred: PHAsset path with iCloud download allowed + progress.
+        // assetIdentifier is present when the picker was configured with the
+        // shared photo library and access was granted; otherwise nil and we
+        // fall back to the item provider (which also downloads iCloud items).
+        if let assetId = result.assetIdentifier,
+           let phAsset = PHAsset.fetchAssets(withLocalIdentifiers: [assetId], options: nil).firstObject {
+            importFromPHAsset(phAsset, fallback: result.itemProvider, call: call)
+        } else {
+            importFromProvider(result.itemProvider, call: call)
         }
+    }
+
+    private func importFromPHAsset(_ phAsset: PHAsset, fallback: NSItemProvider, call: CAPPluginCall) {
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        options.progressHandler = { [weak self] progress, _, _, _ in
+            self?.notifyListeners("pickProgress", data: ["progress": progress])
+        }
+        PHImageManager.default().requestAVAsset(forVideo: phAsset, options: options) { [weak self] asset, _, info in
+            guard let self = self else { return }
+            if let urlAsset = asset as? AVURLAsset {
+                self.copyAndVerify(src: urlAsset.url, via: "phasset-icloud", call: call)
+            } else if let asset = asset {
+                // Slow-mo / edited: composition asset, export passthrough copy.
+                self.exportCopy(asset: asset, via: "phasset-export", call: call)
+            } else {
+                let err = info?[PHImageErrorKey] as? Error
+                // Fall back to provider instead of failing outright.
+                self.importFromProvider(fallback, call: call,
+                                        note: "phasset failed \(self.errDetail(err)); ")
+            }
+        }
+    }
+
+    private func importFromProvider(_ provider: NSItemProvider, call: CAPPluginCall, note: String = "") {
         let typeId = "public.movie"
         guard provider.hasItemConformingToTypeIdentifier(typeId) else {
-            return call.reject("not a video")
+            return call.reject("stage=pick not a video · \(note)")
         }
-        provider.loadFileRepresentation(forTypeIdentifier: typeId) { url, error in
+        let progress = provider.loadFileRepresentation(forTypeIdentifier: typeId) { [weak self] url, error in
+            guard let self = self else { return }
             guard let url = url else {
-                return call.reject(error?.localizedDescription ?? "could not load video")
+                return call.reject("stage=pick loadFileRepresentation \(self.errDetail(error)) · \(note)")
             }
-            do {
-                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                let ext = url.pathExtension.isEmpty ? "mp4" : url.pathExtension
-                let dest = docs.appendingPathComponent("imported-video.\(ext)")
-                try? FileManager.default.removeItem(at: dest)
-                try FileManager.default.copyItem(at: url, to: dest)
-                let asset = AVURLAsset(url: dest)
-                call.resolve([
-                    "path": dest.path,
-                    "name": url.lastPathComponent,
-                    "duration": CMTimeGetSeconds(asset.duration),
-                ])
-            } catch {
-                call.reject(error.localizedDescription)
+            self.copyAndVerify(src: url, via: "provider", note: note, call: call)
+        }
+        // iCloud download progress (lazy file provider) -> UI.
+        progressObserver = progress.observe(\.fractionCompleted) { [weak self] prog, _ in
+            self?.notifyListeners("pickProgress", data: ["progress": prog.fractionCompleted])
+        }
+    }
+
+    private func exportCopy(asset: AVAsset, via: String, call: CAPPluginCall) {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dest = docs.appendingPathComponent("imported-video-\(Int(Date().timeIntervalSince1970)).mov")
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+            return call.reject("stage=pick exportCopy session nil via=\(via)")
+        }
+        session.outputURL = dest
+        session.outputFileType = .mov
+        session.exportAsynchronously { [weak self] in
+            guard let self = self else { return }
+            if session.status == .completed {
+                self.verifyAndResolve(dest: dest, via: via, note: "", call: call)
+            } else {
+                call.reject("stage=pick exportCopy status=\(session.status.rawValue) \(self.errDetail(session.error))")
             }
         }
+    }
+
+    // Copy fully into the sandbox under a coordinated read (triggers any
+    // lazy iCloud/file-provider download), then verify before resolving.
+    private func copyAndVerify(src: URL, via: String, note: String = "", call: CAPPluginCall) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let ext = src.pathExtension.isEmpty ? "mp4" : src.pathExtension
+            let dest = docs.appendingPathComponent("imported-video-\(Int(Date().timeIntervalSince1970)).\(ext)")
+            var coordError: NSError?
+            var copyError: Error?
+            NSFileCoordinator().coordinate(readingItemAt: src, options: [.withoutChanges],
+                                           error: &coordError) { readURL in
+                do {
+                    try? FileManager.default.removeItem(at: dest)
+                    try FileManager.default.copyItem(at: readURL, to: dest)
+                } catch { copyError = error }
+            }
+            if let e = coordError ?? (copyError as NSError?) {
+                return call.reject("stage=pick copy via=\(via) \(self.errDetail(e)) · \(note)")
+            }
+            self.verifyAndResolve(dest: dest, via: via, note: note, call: call)
+        }
+    }
+
+    private func verifyAndResolve(dest: URL, via: String, note: String, call: CAPPluginCall) {
+        let size = ((try? FileManager.default.attributesOfItem(atPath: dest.path)[.size]) as? Int) ?? 0
+        let asset = AVURLAsset(url: dest)
+        let vTracks = asset.tracks(withMediaType: .video).count
+        let dur = CMTimeGetSeconds(asset.duration)
+        let diag = "pick OK via=\(via) \(dest.pathExtension) \(size / 1024)KB dur=\(String(format: "%.1f", dur))s vTracks=\(vTracks) \(note)"
+        guard size > 1024, vTracks > 0, dur.isFinite, dur > 0 else {
+            return call.reject("stage=pick verify failed · \(diag)")
+        }
+        call.resolve(["path": dest.path, "name": dest.lastPathComponent,
+                      "duration": dur, "diag": diag])
     }
 }

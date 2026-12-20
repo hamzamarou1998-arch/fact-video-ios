@@ -10,6 +10,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: font path check (regression v1.0.0 fonts/fonts 404)
+        run: |
+          python3 - <<'EOF'
+          import re, pathlib, sys
+          css = pathlib.Path('www/fonts/fonts.css')
+          missing = [u for u in re.findall(r'url\(([^)]+)\)', css.read_text()) if not (css.parent/u).exists()]
+          print('missing font files:', missing)
+          sys.exit(1 if missing else 0)
+          EOF
       - run: npm install
       - run: npx cap sync ios
       - run: cd ios/App && pod install
