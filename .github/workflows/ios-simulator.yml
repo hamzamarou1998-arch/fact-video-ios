@@ -16,3 +16,23 @@ jobs:
       - name: Build for simulator (no signing)
         run: |
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Export self-test in simulator
+        run: |
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -path "*Debug-iphonesimulator/App.app" | head -1)
+          echo "APP=$APP"
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
+          echo "UDID=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.moro.factvideo -FVExportTest
+          for i in $(seq 1 30); do
+            sleep 2
+            CONTAINER=$(xcrun simctl get_app_container "$UDID" com.moro.factvideo data)
+            if [ -f "$CONTAINER/Documents/export-test.txt" ]; then
+              RESULT=$(cat "$CONTAINER/Documents/export-test.txt")
+              echo "export-test: $RESULT"
+              case "$RESULT" in PASS*) exit 0;; FAIL*) exit 1;; esac
+            fi
+          done
+          echo "export test timed out"; exit 1
