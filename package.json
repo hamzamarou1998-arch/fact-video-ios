@@ -1,6 +1,6 @@
 {
   "name": "fact-video-ios",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Fact Video \u2014 head-silhouette video maker (iOS / Capacitor)",
   "scripts": {

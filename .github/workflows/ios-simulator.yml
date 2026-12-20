@@ -41,7 +41,15 @@ jobs:
             if [ -f "$CONTAINER/Documents/export-test.txt" ]; then
               RESULT=$(cat "$CONTAINER/Documents/export-test.txt")
               echo "export-test: $RESULT"
-              case "$RESULT" in PASS*) exit 0;; FAIL*) exit 1;; esac
+              cp "$CONTAINER/Documents/export-test-frame.png" ./export-test-frame.png 2>/dev/null || true
+              case "$RESULT" in PASS*) break;; FAIL*) exit 1;; esac
             fi
           done
-          echo "export test timed out"; exit 1
+          ls -lh export-test-frame.png || true
+          case "$RESULT" in PASS*) ;; *) echo "export test failed/timed out: $RESULT"; exit 1;; esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: export-test-frame
+          path: export-test-frame.png
+          retention-days: 14

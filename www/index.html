@@ -166,7 +166,7 @@
 
 <footer>
   <span data-i18n="madeBy">صُنع بـ ❤️ من طرف</span> <a href="https://www.instagram.com/stickerat.sot" target="_blank">@stickerat.sot</a><br>
-  <span data-i18n="freeNote">جميع القوالب مجانية — بلا إعلانات</span><br><span id="appVersion">v1.0.1</span>
+  <span data-i18n="freeNote">جميع القوالب مجانية — بلا إعلانات</span><br><span id="appVersion">v1.0.2</span>
 </footer>
 
 <script>
@@ -443,7 +443,7 @@ $('exportBtn').onclick = async () => {
     $('downloadLink').style.display = 'none';
   } catch (err) {
     $('progressWrap').style.display = 'none';
-    const msg = 'v1.0.1 stage=' + stage + ' ' + ((err && err.name) || '') + ' ' + String((err && err.message) || err);
+    const msg = 'v1.0.2 stage=' + stage + ' ' + ((err && err.name) || '') + ' ' + String((err && err.message) || err);
     $('diagBox').style.display = 'block'; $('diagBox').textContent = msg;
     if (!msg.includes('cancel')) alert(T('saveError') + ': ' + msg);
   } finally {

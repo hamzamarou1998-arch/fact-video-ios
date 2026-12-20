@@ -6,6 +6,8 @@ import Photos
 import PhotosUI
 import QuartzCore
 import CoreMedia
+import CoreImage
+import Metal
 
 // Fact Video native plugin: pick a video, compose head template + circular
 // inner video + text overlay into an MP4 with original audio, save to
@@ -262,19 +264,23 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
             .concatenating(CGAffineTransform(translationX: tx, y: ty))
 
-        let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = range
-        instruction.backgroundColor = UIColor.black.cgColor
-        let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: compVideo)
-        layerInstruction.setTransform(transform, at: .zero)
-        instruction.layerInstructions = [layerInstruction]
+        // Custom compositor (NOT AVVideoCompositionCoreAnimationTool):
+        // additionalLayer/asTrackID silently never rendered the overlay
+        // (v1.0.1: black frame + square video, head/text missing), and
+        // postProcessingAsVideoLayer hangs in the simulator. CoreImage
+        // compositing is deterministic on simulator + device.
+        let overlayImg = makeOverlayImage(size: size, headImg: headImg,
+                                          overlay: overlay, circleTop: circleTop)
+        let instruction = OverlayInstruction(
+            timeRange: range, trackID: compVideo.trackID,
+            transform: transform, sourceHeight: natural.height,
+            renderSize: size, overlay: overlayImg.flatMap { CIImage(image: $0) })
 
         let videoComp = AVMutableVideoComposition()
         videoComp.renderSize = size
         videoComp.frameDuration = CMTime(value: 1, timescale: 30)
         videoComp.instructions = [instruction]
-        videoComp.animationTool = makeAnimationTool(
-            size: size, headImg: headImg, overlay: overlay, circleTop: circleTop)
+        videoComp.customVideoCompositorClass = OverlayCompositor.self
 
         let outURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("fact-video-\(Int(Date().timeIntervalSince1970)).mp4")
@@ -297,16 +303,13 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         return (session, outURL)
     }
 
-    // Overlay as ONE pre-rendered image (head with circular hole + ring +
-    // text) via additionalLayer/asTrackID. The postProcessingAsVideoLayer
-    // variant hangs/crashes in the simulator (known AVFoundation bug,
-    // works on device); additionalLayer works on both.
-    private func makeAnimationTool(size: CGSize, headImg: UIImage, overlay: UIImage?,
-                                   circleTop: CGRect) -> AVVideoCompositionCoreAnimationTool {
+    // One pre-rendered overlay image: head with circular hole + ring + text.
+    private func makeOverlayImage(size: CGSize, headImg: UIImage, overlay: UIImage?,
+                                  circleTop: CGRect) -> UIImage? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
-        let img = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             if let holed = headWithHole(headImg, size: size, circle: circleTop) {
                 holed.draw(in: CGRect(origin: .zero, size: size))
             }
@@ -316,12 +319,6 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
             cg.strokeEllipse(in: circleTop)
             overlay?.draw(in: CGRect(origin: .zero, size: size))
         }
-        let layer = CALayer()
-        layer.frame = CGRect(origin: .zero, size: size)
-        layer.contents = img.cgImage
-        layer.contentsGravity = .resize
-        layer.isGeometryFlipped = true
-        return AVVideoCompositionCoreAnimationTool(additionalLayer: layer, asTrackID: 3)
     }
 
     private func headWithHole(_ headImg: UIImage, size: CGSize, circle: CGRect) -> UIImage? {
@@ -387,7 +384,15 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                 let sample = copyDest
                 write("COMPOSING")
                 guard let head = plugin.loadHead(2) else { return write("FAIL head template missing") }
-                plugin.compose(source: sample, headImg: head, overlay: nil,
+                // Test text overlay (yellow top/bottom bars + text) so the
+                // pixel checks also prove the text layer renders.
+                let testOverlay = UIGraphicsImageRenderer(
+                    size: CGSize(width: 720, height: 1280)).image { ctx in
+                    UIColor.yellow.setFill()
+                    ctx.fill(CGRect(x: 160, y: 40, width: 400, height: 60))
+                    ctx.fill(CGRect(x: 160, y: 1180, width: 400, height: 60))
+                }
+                plugin.compose(source: sample, headImg: head, overlay: testOverlay,
                                spotX: 0.5, spotY: 0.30, spotR: 0.26,
                                width: 720, height: 1280, muted: false) { result in
                     switch result {
@@ -396,9 +401,13 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                         let asset = AVURLAsset(url: url)
                         let tracks = asset.tracks(withMediaType: .video).count
                         let dur = CMTimeGetSeconds(asset.duration)
-                        write(size > 10000 && tracks == 1 && dur > 1.5
-                              ? "PASS size=\(size) dur=\(dur) \(diag)"
-                              : "FAIL size=\(size) tracks=\(tracks) dur=\(dur) \(diag)")
+                        // Pixel checks on an extracted frame (v1.0.1 shipped
+                        // black+square because nothing verified the picture):
+                        // head/text present, video inside circle only.
+                        let check = plugin.checkExportFrame(url, docs: docs)
+                        write(size > 10000 && tracks == 1 && dur > 1.5 && check.hasPrefix("OK")
+                              ? "PASS size=\(size) dur=\(dur) frame=\(check) \(diag)"
+                              : "FAIL size=\(size) tracks=\(tracks) dur=\(dur) frame=\(check) \(diag)")
                     case .failure(let failure):
                         write("FAIL \(failure.message)")
                     }
@@ -407,6 +416,65 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                 write("FAIL sample \(plugin.errDetail(error))")
             }
         }
+    }
+
+
+    // Extract frame at 1s, save PNG preview, assert picture content.
+    // Circle: center (360,384) r=187 for 720x1280 spot .5/.30/.26.
+    // Sample video is uniform gray (~150 at 1s).
+    private func checkExportFrame(_ url: URL, docs: URL) -> String {
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        gen.appliesPreferredTrackTransform = true
+        gen.requestedTimeToleranceBefore = .zero
+        gen.requestedTimeToleranceAfter = .zero
+        guard let cg = try? gen.copyCGImage(at: CMTime(value: 1, timescale: 1),
+                                            actualTime: nil) else { return "BAD no-frame" }
+        let img = UIImage(cgImage: cg)
+        try? img.pngData()?.write(to: docs.appendingPathComponent("export-test-frame.png"))
+        let w = cg.width, h = cg.height
+        guard w == 720, h == 1280 else { return "BAD dims \(w)x\(h)" }
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &pixels, width: w, height: h,
+                                  bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return "BAD ctx" }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        func px(_ x: Int, _ yTop: Int) -> (Int, Int, Int) {
+            // CGContext origin bottom-left; flip y from top-left coords.
+            let i = ((h - 1 - yTop) * w + x) * 4
+            return (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]))
+        }
+        func isGray(_ c: (Int, Int, Int)) -> Bool {
+            abs(c.0 - c.1) < 25 && abs(c.1 - c.2) < 25 && c.0 > 80 && c.0 < 220
+        }
+        var nonBlack = 0, bottomNonBlack = 0
+        for y in stride(from: 0, to: h, by: 4) {
+            for x in stride(from: 0, to: w, by: 4) {
+                let c = px(x, y)
+                if c.0 + c.1 + c.2 > 90 {
+                    nonBlack += 1
+                    if y > h / 2 { bottomNonBlack += 1 }
+                }
+            }
+        }
+        let total = (w / 4) * (h / 4)
+        let center = px(360, 384)            // inside circle: video gray
+        let squareCorner = px(195, 225)      // in video square, outside circle
+        let topBar = px(360, 70)             // test overlay yellow bar
+        let bottomBar = px(360, 1210)
+        let frac = Double(nonBlack) / Double(total)
+        let bottomFrac = Double(bottomNonBlack) / Double(total / 2)
+        var problems: [String] = []
+        if !isGray(center) { problems.append("center=\(center) not video") }
+        if isGray(squareCorner) { problems.append("squareCorner=\(squareCorner) video leaks outside circle") }
+        if !(topBar.0 > 180 && topBar.1 > 180 && topBar.2 < 120) { problems.append("topText=\(topBar)") }
+        if !(bottomBar.0 > 180 && bottomBar.1 > 180 && bottomBar.2 < 120) { problems.append("bottomText=\(bottomBar)") }
+        if frac < 0.12 { problems.append("nonBlackFrac=\(String(format: "%.3f", frac)) head missing") }
+        if bottomFrac < 0.04 { problems.append("bottomFrac=\(String(format: "%.3f", bottomFrac))") }
+        return problems.isEmpty
+            ? "OK nonBlack=\(String(format: "%.2f", frac)) bottom=\(String(format: "%.2f", bottomFrac)) center=\(center)"
+            : "BAD " + problems.joined(separator: "; ")
     }
 
     private static func makeSampleVideo() throws -> URL {
@@ -607,5 +675,93 @@ extension FactVideoPlugin: PHPickerViewControllerDelegate {
         }
         call.resolve(["path": dest.path, "name": dest.lastPathComponent,
                       "duration": dur, "diag": diag])
+    }
+}
+
+
+// MARK: - Custom video compositor (CoreImage)
+// Renders: black bg -> source video (transformed aspect-fill into the
+// circle rect) -> pre-rendered overlay (head with hole + ring + text).
+// The overlay hole is what clips the video to the circle.
+final class OverlayInstruction: NSObject, AVVideoCompositionInstructionProtocol {
+    let timeRange: CMTimeRange
+    let enablePostProcessing = false
+    let containsTweening = false
+    let requiredSourceTrackIDs: [NSValue]?
+    let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
+    let trackID: CMPersistentTrackID
+    let transform: CGAffineTransform      // top-left coords, natural -> render
+    let sourceHeight: CGFloat
+    let renderSize: CGSize
+    let overlay: CIImage?
+
+    init(timeRange: CMTimeRange, trackID: CMPersistentTrackID,
+         transform: CGAffineTransform, sourceHeight: CGFloat,
+         renderSize: CGSize, overlay: CIImage?) {
+        self.timeRange = timeRange
+        self.trackID = trackID
+        self.requiredSourceTrackIDs = [NSNumber(value: trackID)]
+        self.transform = transform
+        self.sourceHeight = sourceHeight
+        self.renderSize = renderSize
+        self.overlay = overlay
+        super.init()
+    }
+}
+
+final class OverlayCompositor: NSObject, AVVideoCompositing {
+    private let queue = DispatchQueue(label: "factvideo.compositor")
+    private let ciContext: CIContext = {
+        if let device = MTLCreateSystemDefaultDevice() {
+            return CIContext(mtlDevice: device)
+        }
+        return CIContext()
+    }()
+    private var renderSize = CGSize(width: 720, height: 1280)
+
+    var sourcePixelBufferAttributes: [String: Any]? {
+        [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_32BGRA],
+         kCVPixelBufferMetalCompatibilityKey as String: true]
+    }
+    var requiredPixelBufferAttributesForRenderContext: [String: Any] {
+        [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+         kCVPixelBufferMetalCompatibilityKey as String: true]
+    }
+    func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {
+        renderSize = newRenderContext.size
+    }
+    func cancelAllPendingVideoCompositionRequests() {}
+
+    func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        queue.async {
+            guard let instruction = request.videoCompositionInstruction as? OverlayInstruction,
+                  let srcBuffer = request.sourceFrame(byTrackID: instruction.trackID),
+                  let outBuffer = request.renderContext.newPixelBuffer() else {
+                request.finish(with: NSError(domain: "FactVideo", code: 10,
+                    userInfo: [NSLocalizedDescriptionKey: "compositor: missing instruction/frame"]))
+                return
+            }
+            let size = instruction.renderSize
+            let rect = CGRect(origin: .zero, size: size)
+            var frame = CIImage(color: .black).cropped(to: rect)
+            // Convert top-left transform to CI bottom-left coords:
+            // ciT = F_src . T . F_render, F_h(x,y) = (x, h-y).
+            let fSrc = CGAffineTransform(a: 1, b: 0, c: 0, d: -1,
+                                         tx: 0, ty: instruction.sourceHeight)
+            let fRender = CGAffineTransform(a: 1, b: 0, c: 0, d: -1,
+                                            tx: 0, ty: size.height)
+            let ciTransform = fSrc.concatenating(instruction.transform)
+                                  .concatenating(fRender)
+            let video = CIImage(cvPixelBuffer: srcBuffer)
+                .transformed(by: ciTransform)
+                .cropped(to: rect)
+            frame = video.composited(over: frame)
+            if let overlay = instruction.overlay {
+                frame = overlay.cropped(to: rect).composited(over: frame)
+            }
+            self.ciContext.render(frame, to: outBuffer, bounds: rect,
+                                  colorSpace: CGColorSpaceCreateDeviceRGB())
+            request.finish(withComposedVideoFrame: outBuffer)
+        }
     }
 }
