@@ -154,6 +154,12 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         return parts.joined(separator: " · ")
     }
 
+    private func intersect(_ a: CMTimeRange, _ b: CMTimeRange) -> CMTimeRange {
+        let start = CMTimeMaximum(a.start, b.start)
+        let end = CMTimeMinimum(a.end, b.end)
+        return CMTimeRange(start: start, duration: CMTimeMaximum(CMTimeSubtract(end, start), .zero))
+    }
+
     // MARK: - Compose via AVAssetExportSession
     private func compose(source: URL, headImg: UIImage, overlay: UIImage?,
                          spotX: Double, spotY: Double, spotR: Double,
@@ -228,13 +234,13 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
             throw NSError(domain: "FactVideo", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "cannot add composition video track"])
         }
-        let vRange = CMTimeRangeIntersection(range, vTrack.timeRange)
+        let vRange = intersect(range, vTrack.timeRange)
         try compVideo.insertTimeRange(vRange, of: vTrack, at: .zero)
         var compAudioTrack: AVMutableCompositionTrack?
         if !muted, let aTrack = asset.tracks(withMediaType: .audio).first,
            let compAudio = comp.addMutableTrack(withMediaType: .audio,
                                                 preferredTrackID: kCMPersistentTrackID_Invalid) {
-            let aRange = CMTimeRangeIntersection(range, aTrack.timeRange)
+            let aRange = intersect(range, aTrack.timeRange)
             if (try? compAudio.insertTimeRange(aRange, of: aTrack, at: .zero)) != nil {
                 compAudioTrack = compAudio
             }
