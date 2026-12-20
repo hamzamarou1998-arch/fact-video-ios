@@ -177,7 +177,7 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
 
         func run(_ idx: Int, _ log: [String]) {
             if idx >= attempts.count {
-                return done(.failure(ExportFailure(message: "export failed · \(diag) · " + log.joined(separator: " | ")))
+                return done(.failure(ExportFailure(message: "export failed · \(diag) · " + log.joined(separator: " | "))))
             }
             let (mute, preset) = attempts[idx]
             do {
@@ -226,11 +226,16 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
             throw NSError(domain: "FactVideo", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "cannot add composition video track"])
         }
-        try compVideo.insertTimeRange(range, of: vTrack, at: .zero)
+        let vRange = CMTimeRangeIntersection(range, vTrack.timeRange)
+        try compVideo.insertTimeRange(vRange, of: vTrack, at: .zero)
+        var compAudioTrack: AVMutableCompositionTrack?
         if !muted, let aTrack = asset.tracks(withMediaType: .audio).first,
            let compAudio = comp.addMutableTrack(withMediaType: .audio,
                                                 preferredTrackID: kCMPersistentTrackID_Invalid) {
-            try? compAudio.insertTimeRange(range, of: aTrack, at: .zero)
+            let aRange = CMTimeRangeIntersection(range, aTrack.timeRange)
+            if (try? compAudio.insertTimeRange(aRange, of: aTrack, at: .zero)) != nil {
+                compAudioTrack = compAudio
+            }
         }
 
         // Transform: preferredTransform -> normalize origin -> aspect-fill
@@ -272,6 +277,13 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         session.outputURL = outURL
         session.outputFileType = .mp4
         session.videoComposition = videoComp
+        if let compAudioTrack = compAudioTrack {
+            let mix = AVMutableAudioMix()
+            let params = AVMutableAudioMixInputParameters(track: compAudioTrack)
+            params.setVolume(1.0, at: .zero)
+            mix.inputParameters = [params]
+            session.audioMix = mix
+        }
         session.shouldOptimizeForNetworkUse = false
         return (session, outURL)
     }
