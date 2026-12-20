@@ -1,0 +1,20 @@
+{
+  "appId": "com.moro.factvideo",
+  "appName": "Fact Video",
+  "backgroundColor": "#000000",
+  "ios": {
+    "contentInset": "always",
+    "limitsNavigationsToAppBoundDomains": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "backgroundColor": "#000000",
+      "launchShowDuration": 800,
+      "showSpinner": false
+    }
+  },
+  "server": {
+    "cleartext": false
+  },
+  "webDir": "www"
+}
