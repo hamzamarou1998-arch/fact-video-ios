@@ -67,101 +67,105 @@
   .note { font-size: 12px; color: #888; margin-top: 8px; text-align: center; }
   footer { text-align: center; color: #777; font-size: 13px; margin-top: 18px; }
   footer a { color: #ffd60a; text-decoration: none; font-weight: 700; }
+  .langs { display:flex; gap:6px; justify-content:center; margin-top:10px; flex-wrap:wrap; }
+  .langBtn { background:#1c1c1c; border:2px solid #333; color:#fff; border-radius:999px; padding:6px 14px; font-size:14px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif; }
+  .langBtn.sel { border-color:#ffd60a; color:#ffd60a; }
 </style>
 </head>
 <body>
 <header>
   <h1>Fact <span>Video</span></h1>
-  <p>صاوب فيديوهات الراس — <a href="https://www.instagram.com/stickerat.sot" target="_blank">@stickerat.sot</a></p>
+  <p><span data-i18n="tagline">صاوب فيديوهات الراس</span> — <a href="https://www.instagram.com/stickerat.sot" target="_blank">@stickerat.sot</a></p>
+  <div class="langs" id="langBox"></div>
 </header>
 
 <div class="card" id="reminder">
-  <h2>⏰ تذكير النشر</h2>
-  <p>واش رفعتي الفيديو ديال اليوم؟ وقت النشر من 4:30 حتى 8:30 ديال العشية.</p>
+  <h2 data-i18n="remindTitle">⏰ تذكير النشر</h2>
+  <p data-i18n="remindBody">واش رفعتي الفيديو ديال اليوم؟ وقت النشر من 4:30 حتى 8:30 ديال العشية.</p>
   <div class="row">
-    <button class="btn small" id="postedBtn">نعم، رفعته ✅</button>
-    <button class="btn small ghost" id="remindLaterBtn">ذكرني من بعد</button>
+    <button class="btn small" id="postedBtn" data-i18n="posted">نعم، رفعته ✅</button>
+    <button class="btn small ghost" id="remindLaterBtn" data-i18n="remindLater">ذكرني من بعد</button>
   </div>
 </div>
 
 <div class="card">
-  <h2><span class="num">1</span> اختر الصورة (الراس)</h2>
+  <h2><span class="num">1</span> <span data-i18n="step1">اختر الصورة (الراس)</span></h2>
   <div class="heads" id="headsGrid"></div>
-  <p class="note">8 ديال الريوس — كاملين مجانيين، بلا إعلانات 🔓</p>
+  <p class="note" data-i18n="headsNote">8 ديال الريوس — كاملين مجانيين، بلا إعلانات 🔓</p>
 </div>
 
 <div class="card">
-  <h2><span class="num">2</span> اختر الفيديو</h2>
-  <button class="btn" id="pickVideoBtn">📹 اختر فيديو من الهاتف</button>
+  <h2><span class="num">2</span> <span data-i18n="step2">اختر الفيديو</span></h2>
+  <button class="btn" id="pickVideoBtn" data-i18n="pickVideo">📹 اختر فيديو من الهاتف</button>
   <input type="file" id="videoInput" accept="video/*">
-  <p class="fileinfo" id="videoInfo">ما زال ما ختاريتي حتى فيديو</p>
+  <p class="fileinfo" id="videoInfo" data-i18n="noVideo">ما زال ما ختاريتي حتى فيديو</p>
 </div>
 
 <div class="card">
-  <h2>👀 المعاينة</h2>
+  <h2 data-i18n="preview">👀 المعاينة</h2>
   <div id="stageWrap">
     <div id="stage">
       <img class="headbg" id="stageHead" src="assets/head-1.webp" alt="head">
-      <div id="spot"><video id="stageVideo" playsinline loop preload="metadata"></video><div class="hint" id="spotHint">اختار فيديو<br>باش يبان هنا</div></div>
+      <div id="spot"><video id="stageVideo" playsinline loop preload="metadata"></video><div class="hint" id="spotHint" data-i18n="spotHint">اختار فيديو باش يبان هنا</div></div>
       <div class="ovtext" id="topText">Fact:</div>
       <div class="ovtext" id="bottomText"></div>
     </div>
   </div>
   <div class="stageBtns">
-    <button class="btn small ghost" id="playBtn">▶️ تشغيل</button>
-    <button class="btn small ghost" id="muteBtn">🔊 الصوت</button>
-    <button class="btn small ghost" id="resetSpotBtn">↩️ رجّع الدائرة</button>
+    <button class="btn small ghost" id="playBtn" data-i18n="play">▶️ تشغيل</button>
+    <button class="btn small ghost" id="muteBtn" data-i18n="sound">🔊 الصوت</button>
+    <button class="btn small ghost" id="resetSpotBtn" data-i18n="resetSpot">↩️ رجّع الدائرة</button>
   </div>
-  <p class="note">جرّ الدائرة بإصبعك باش تحرك الفيديو فالراس</p>
+  <p class="note" data-i18n="dragNote">جرّ الدائرة بإصبعك باش تحرك الفيديو فالراس</p>
 </div>
 
 <div class="card">
-  <h2><span class="num">3</span> كتابة النصوص واختيار الخط</h2>
-  <label>النص العلوي</label>
+  <h2><span class="num">3</span> <span data-i18n="step3">كتابة النصوص واختيار الخط</span></h2>
+  <label data-i18n="topText">النص العلوي</label>
   <input type="text" id="topInput" value="Fact:" maxlength="80">
-  <label>النص السفلي</label>
-  <input type="text" id="bottomInput" placeholder="اكتب النص السفلي هنا..." maxlength="120">
-  <label>اختر الخط</label>
+  <label data-i18n="bottomText">النص السفلي</label>
+  <input type="text" id="bottomInput" data-i18n-ph="bottomPh" placeholder="اكتب النص السفلي هنا..." maxlength="120">
+  <label data-i18n="chooseFont">اختر الخط</label>
   <div class="fonts" id="fontBtns"></div>
-  <label>حجم الخط: <span id="sizeVal">64</span></label>
+  <label><span data-i18n="fontSize">حجم الخط</span>: <span id="sizeVal">64</span></label>
   <input type="range" id="sizeRange" min="36" max="110" value="64">
-  <label>لون النص</label>
+  <label data-i18n="textColor">لون النص</label>
   <div class="colors">
     <div class="colorBtn sel" data-color="#ffffff" style="background:#fff"></div>
     <div class="colorBtn" data-color="#ffd60a" style="background:#ffd60a"></div>
     <div class="colorBtn" data-color="#ff3b30" style="background:#ff3b30"></div>
   </div>
-  <label>حجم الدائرة</label>
+  <label data-i18n="circleSize">حجم الدائرة</label>
   <input type="range" id="radiusRange" min="16" max="38" value="26">
 </div>
 
 <div class="card">
-  <h2><span class="num">4</span> تحميل وحفظ الفيديو</h2>
-  <label>الجودة</label>
+  <h2><span class="num">4</span> <span data-i18n="step4">تحميل وحفظ الفيديو</span></h2>
+  <label data-i18n="quality">الجودة</label>
   <select id="qualitySel">
-    <option value="720">جودة عالية 720p</option>
-    <option value="fast">وضع سريع للهواتف الضعيفة (480p)</option>
+    <option value="720" data-i18n="q720">جودة عالية 720p</option>
+    <option value="fast" data-i18n="qFast">وضع سريع للهواتف الضعيفة (480p)</option>
   </select>
   <div style="height:10px"></div>
-  <button class="btn" id="exportBtn" disabled>⬇️ حفظ الفيديو</button>
+  <button class="btn" id="exportBtn" disabled data-i18n="save">⬇️ حفظ الفيديو</button>
   <div id="progressWrap">
     <div id="progressBar"><div id="progressFill"></div></div>
-    <p id="progressTxt">جاري دمج ومعالجة الفيديو...</p>
+    <p id="progressTxt" data-i18n="processing">جاري دمج ومعالجة الفيديو...</p>
     <div style="height:8px"></div>
-    <button class="btn small danger" id="cancelBtn">إلغاء</button>
+    <button class="btn small danger" id="cancelBtn" data-i18n="cancel">إلغاء</button>
   </div>
   <div id="doneBox">
-    <p style="margin-bottom:8px">✅ تم حفظ الفيديو بنجاح!</p>
-    <a id="downloadLink" href="#" download="fact-video.mp4">⬇️ تحميل الفيديو</a>
+    <p style="margin-bottom:8px" data-i18n="saved">✅ تم حفظ الفيديو بنجاح!</p>
+    <a id="downloadLink" href="#" download="fact-video.mp4" data-i18n="download">⬇️ تحميل الفيديو</a>
     <div style="height:8px"></div>
-    <button class="btn small" id="shareBtn">📤 مشاركة الفيديو</button>
+    <button class="btn small" id="shareBtn" data-i18n="share">📤 مشاركة الفيديو</button>
   </div>
-  <p class="note">الفيديو كيتحفظ فالمعرض (Photos) — بلا إعلانات، بلا قيود</p>
+  <p class="note" data-i18n="saveNote">الفيديو كيتحفظ فالمعرض (Photos) — بلا إعلانات، بلا قيود</p>
 </div>
 
 <footer>
-  صُنع بـ ❤️ من طرف <a href="https://www.instagram.com/stickerat.sot" target="_blank">@stickerat.sot</a><br>
-  جميع القوالب مجانية — بلا إعلانات
+  <span data-i18n="madeBy">صُنع بـ ❤️ من طرف</span> <a href="https://www.instagram.com/stickerat.sot" target="_blank">@stickerat.sot</a><br>
+  <span data-i18n="freeNote">جميع القوالب مجانية — بلا إعلانات</span>
 </footer>
 
 <script>
@@ -186,6 +190,32 @@ const state = {
 };
 const stage = $('stage'), spotEl = $('spot'), videoEl = $('stageVideo');
 let audioCtx = null, audioDest = null, audioWired = false, lastBlob = null, lastName = 'fact-video.mp4';
+
+/* ---------- languages FR/EN/AR/ES ---------- */
+const I18N = {
+ar:{tagline:'صاوب فيديوهات الراس',remindTitle:'⏰ تذكير النشر',remindBody:'واش رفعتي الفيديو ديال اليوم؟ وقت النشر من 4:30 حتى 8:30 ديال العشية.',posted:'نعم، رفعته ✅',remindLater:'ذكرني من بعد',step1:'اختر الصورة (الراس)',headsNote:'8 ديال الريوس — كاملين مجانيين، بلا إعلانات 🔓',step2:'اختر الفيديو',pickVideo:'📹 اختر فيديو من الهاتف',noVideo:'ما زال ما ختاريتي حتى فيديو',preview:'👀 المعاينة',spotHint:'اختار فيديو باش يبان هنا',play:'▶️ تشغيل',pause:'⏸️ إيقاف',sound:'🔊 الصوت',muted:'🔇 مكتوم',resetSpot:'↩️ رجّع الدائرة',dragNote:'جرّ الدائرة بإصبعك باش تحرك الفيديو فالراس',step3:'كتابة النصوص واختيار الخط',topText:'النص العلوي',bottomText:'النص السفلي',bottomPh:'اكتب النص السفلي هنا...',chooseFont:'اختر الخط',fontSize:'حجم الخط',textColor:'لون النص',circleSize:'حجم الدائرة',step4:'تحميل وحفظ الفيديو',quality:'الجودة',q720:'جودة عالية 720p',qFast:'وضع سريع للهواتف الضعيفة (480p)',save:'⬇️ حفظ الفيديو',processing:'جاري دمج ومعالجة الفيديو...',merging:'جاري دمج الفيديو...',preparing:'جاري تجهيز الخطوط والصور...',cancel:'إلغاء',saved:'✅ تم حفظ الفيديو بنجاح!',download:'⬇️ تحميل الفيديو',share:'📤 مشاركة الفيديو',saveNote:'الفيديو كيتحفظ فالمعرض (Photos) — بلا إعلانات، بلا قيود',madeBy:'صُنع بـ ❤️ من طرف',freeNote:'جميع القوالب مجانية — بلا إعلانات',seconds:'ثانية',pickError:'تعذر اختيار الفيديو',pickFirst:'اختر فيديو أولاً',saveError:'تعذر حفظ الفيديو'},
+fr:{tagline:'Crée des vidéos tête',remindTitle:'⏰ Rappel de publication',remindBody:"Tu as publié la vidéo du jour ? Heure de publication : 16h30 à 20h30.",posted:"Oui, c'est publié ✅",remindLater:'Rappelle-moi plus tard',step1:'Choisis la tête',headsNote:'8 têtes — toutes gratuites, sans pubs 🔓',step2:'Choisis la vidéo',pickVideo:'📹 Choisir une vidéo du téléphone',noVideo:'Aucune vidéo choisie',preview:'👀 Aperçu',spotHint:'Choisis une vidéo pour la voir ici',play:'▶️ Lire',pause:'⏸️ Pause',sound:'🔊 Son',muted:'🔇 Muet',resetSpot:'↩️ Recentrer le cercle',dragNote:'Glisse le cercle avec ton doigt pour placer la vidéo dans la tête',step3:'Textes et police',topText:'Texte du haut',bottomText:'Texte du bas',bottomPh:'Écris le texte du bas ici...',chooseFont:'Choisis la police',fontSize:'Taille du texte',textColor:'Couleur du texte',circleSize:'Taille du cercle',step4:'Exporter et enregistrer',quality:'Qualité',q720:'Haute qualité 720p',qFast:'Mode rapide téléphones faibles (480p)',save:'⬇️ Enregistrer la vidéo',processing:'Traitement de la vidéo...',merging:'Fusion de la vidéo...',preparing:'Préparation des polices et images...',cancel:'Annuler',saved:'✅ Vidéo enregistrée !',download:'⬇️ Télécharger la vidéo',share:'📤 Partager la vidéo',saveNote:'La vidéo est enregistrée dans Photos — sans pubs, sans limites',madeBy:'Fait avec ❤️ par',freeNote:'Tous les modèles gratuits — sans pubs',seconds:'s',pickError:'Impossible de choisir la vidéo',pickFirst:"Choisis d'abord une vidéo",saveError:"Impossible d'enregistrer la vidéo"},
+en:{tagline:'Make head videos',remindTitle:'⏰ Posting reminder',remindBody:'Did you post today’s video? Posting time: 4:30–8:30 PM.',posted:'Yes, posted ✅',remindLater:'Remind me later',step1:'Choose the head',headsNote:'8 heads — all free, no ads 🔓',step2:'Choose the video',pickVideo:'📹 Choose a video from phone',noVideo:'No video chosen yet',preview:'👀 Preview',spotHint:'Choose a video to see it here',play:'▶️ Play',pause:'⏸️ Pause',sound:'🔊 Sound',muted:'🔇 Muted',resetSpot:'↩️ Reset circle',dragNote:'Drag the circle with your finger to place the video in the head',step3:'Texts and font',topText:'Top text',bottomText:'Bottom text',bottomPh:'Write the bottom text here...',chooseFont:'Choose font',fontSize:'Font size',textColor:'Text colour',circleSize:'Circle size',step4:'Export and save',quality:'Quality',q720:'High quality 720p',qFast:'Fast mode for weak phones (480p)',save:'⬇️ Save video',processing:'Processing video...',merging:'Merging video...',preparing:'Preparing fonts and images...',cancel:'Cancel',saved:'✅ Video saved!',download:'⬇️ Download video',share:'📤 Share video',saveNote:'Video is saved to Photos — no ads, no limits',madeBy:'Made with ❤️ by',freeNote:'All templates free — no ads',seconds:'s',pickError:'Could not pick video',pickFirst:'Choose a video first',saveError:'Could not save video'},
+es:{tagline:'Crea vídeos de cabeza',remindTitle:'⏰ Recordatorio de publicación',remindBody:'¿Publicaste el vídeo de hoy? Hora de publicación: 16:30–20:30.',posted:'Sí, publicado ✅',remindLater:'Recuérdame luego',step1:'Elige la cabeza',headsNote:'8 cabezas — todas gratis, sin anuncios 🔓',step2:'Elige el vídeo',pickVideo:'📹 Elegir un vídeo del teléfono',noVideo:'Ningún vídeo elegido',preview:'👀 Vista previa',spotHint:'Elige un vídeo para verlo aquí',play:'▶️ Reproducir',pause:'⏸️ Pausa',sound:'🔊 Sonido',muted:'🔇 Silencio',resetSpot:'↩️ Centrar el círculo',dragNote:'Arrastra el círculo con el dedo para colocar el vídeo en la cabeza',step3:'Textos y fuente',topText:'Texto superior',bottomText:'Texto inferior',bottomPh:'Escribe el texto inferior aquí...',chooseFont:'Elige la fuente',fontSize:'Tamaño del texto',textColor:'Color del texto',circleSize:'Tamaño del círculo',step4:'Exportar y guardar',quality:'Calidad',q720:'Alta calidad 720p',qFast:'Modo rápido para teléfonos débiles (480p)',save:'⬇️ Guardar vídeo',processing:'Procesando vídeo...',merging:'Combinando vídeo...',preparing:'Preparando fuentes e imágenes...',cancel:'Cancelar',saved:'✅ ¡Vídeo guardado!',download:'⬇️ Descargar vídeo',share:'📤 Compartir vídeo',saveNote:'El vídeo se guarda en Fotos — sin anuncios, sin límites',madeBy:'Hecho con ❤️ por',freeNote:'Todas las plantillas gratis — sin anuncios',seconds:'s',pickError:'No se pudo elegir el vídeo',pickFirst:'Elige primero un vídeo',saveError:'No se pudo guardar el vídeo'},
+};
+let LANG = localStorage.getItem('fact-lang') || 'ar';
+if (!I18N[LANG]) LANG = 'ar';
+const T = k => (I18N[LANG] && I18N[LANG][k]) || I18N.ar[k] || k;
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = T(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = T(el.dataset.i18nPh); });
+  document.querySelectorAll('.langBtn').forEach(b => b.classList.toggle('sel', b.dataset.lang === LANG));
+  localStorage.setItem('fact-lang', LANG);
+}
+[['ar','العربية'],['fr','Français'],['en','English'],['es','Español']].forEach(([code,label]) => {
+  const b = document.createElement('button');
+  b.className = 'langBtn'; b.dataset.lang = code; b.textContent = label;
+  b.onclick = () => { LANG = code; applyLang(); };
+  $('langBox').appendChild(b);
+});
+applyLang();
 
 /* ---------- heads ---------- */
 const grid = $('headsGrid');
@@ -292,11 +322,11 @@ $('pickVideoBtn').onclick = async () => {
     state.videoURL = Capacitor.convertFileSrc(r.path);
     videoEl.src = state.videoURL; videoEl.load();
     $('spotHint').style.display = 'none';
-    $('videoInfo').textContent = '✅ ' + state.videoName + (r.duration ? ' — ' + Math.round(r.duration) + ' ثانية' : '');
+    $('videoInfo').textContent = '✅ ' + state.videoName + (r.duration ? ' — ' + Math.round(r.duration) + ' ' + T('seconds') : '');
     $('exportBtn').disabled = false;
     videoEl.play().catch(() => {});
-    $('playBtn').textContent = '⏸️ إيقاف';
-  } catch (e) { if (!String(e && e.message).includes('cancel')) alert('تعذر اختيار الفيديو: ' + (e.message || e)); }
+    $('playBtn').textContent = T('pause');
+  } catch (e) { if (!String(e && e.message).includes('cancel')) alert(T('pickError') + ': ' + (e.message || e)); }
 };
 $('videoInput').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
@@ -306,17 +336,17 @@ $('videoInput').addEventListener('change', e => {
   $('spotHint').style.display = 'none';
   $('videoInfo').textContent = '✅ ' + f.name;
   $('exportBtn').disabled = false;
-  videoEl.play().catch(() => {}); $('playBtn').textContent = '⏸️ إيقاف';
+  videoEl.play().catch(() => {}); $('playBtn').textContent = T('pause');
 });
 $('playBtn').onclick = () => {
   if (!state.videoURL) return;
-  if (videoEl.paused) { videoEl.play(); $('playBtn').textContent = '⏸️ إيقاف'; }
-  else { videoEl.pause(); $('playBtn').textContent = '▶️ تشغيل'; }
+  if (videoEl.paused) { videoEl.play(); $('playBtn').textContent = T('pause'); }
+  else { videoEl.pause(); $('playBtn').textContent = T('play'); }
 };
 $('muteBtn').onclick = () => {
   state.muted = !state.muted;
   videoEl.muted = state.muted;
-  $('muteBtn').textContent = state.muted ? '🔇 مكتوم' : '🔊 الصوت';
+  $('muteBtn').textContent = state.muted ? T('muted') : T('sound');
 };
 
 /* ---------- reminder ---------- */
@@ -365,19 +395,19 @@ if (FV && FV.addListener) {
   FV.addListener('exportProgress', d => {
     const p = Math.round((d.progress || 0) * 100);
     $('progressFill').style.width = p + '%';
-    $('progressTxt').textContent = 'جاري دمج الفيديو... ' + p + '%';
+    $('progressTxt').textContent = T('merging') + ' ' + p + '%';
   });
 }
 $('exportBtn').onclick = async () => {
   if (exporting) return;
-  if (!FV || !state.videoPath) { alert('اختر فيديو أولاً'); return; }
+  if (!FV || !state.videoPath) { alert(T('pickFirst')); return; }
   exporting = true;
   $('exportBtn').disabled = true;
   $('doneBox').style.display = 'none';
   $('progressWrap').style.display = 'block';
   $('progressFill').style.width = '0%';
-  $('progressTxt').textContent = 'جاري تجهيز الخطوط والصور...';
-  videoEl.pause(); $('playBtn').textContent = '▶️ تشغيل';
+  $('progressTxt').textContent = T('preparing');
+  videoEl.pause(); $('playBtn').textContent = T('play');
   try {
     const fast = $('qualitySel').value === 'fast';
     const W = fast ? 480 : 720, H = fast ? 854 : 1280;
@@ -391,11 +421,11 @@ $('exportBtn').onclick = async () => {
     });
     $('progressWrap').style.display = 'none';
     $('doneBox').style.display = 'block';
-    $('doneBox').querySelector('p').textContent = '✅ تم حفظ الفيديو بنجاح! (' + Math.round((r.size || 0) / 1024) + ' KB)';
+    $('doneBox').querySelector('p').textContent = T('saved') + ' (' + Math.round((r.size || 0) / 1024) + ' KB)';
     $('downloadLink').style.display = 'none';
   } catch (err) {
     $('progressWrap').style.display = 'none';
-    if (!String(err && err.message).includes('cancel')) alert('تعذر حفظ الفيديو: ' + (err.message || err));
+    if (!String(err && err.message).includes('cancel')) alert(T('saveError') + ': ' + (err.message || err));
   } finally {
     exporting = false;
     $('exportBtn').disabled = false;
