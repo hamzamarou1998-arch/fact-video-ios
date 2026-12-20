@@ -376,16 +376,20 @@ public class FactVideoPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     // MARK: - Simulator export self-test (-FVExportTest launch arg, CI)
+    private static var testPlugin: FactVideoPlugin?
     public static func runExportTestIfNeeded() {
         guard ProcessInfo.processInfo.arguments.contains("-FVExportTest") else { return }
         let plugin = FactVideoPlugin()
+        testPlugin = plugin
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let resultURL = docs.appendingPathComponent("export-test.txt")
         func write(_ s: String) { try? s.write(to: resultURL, atomically: true, encoding: .utf8) }
         write("RUNNING")
         DispatchQueue.global(qos: .userInitiated).async {
             do {
+                write("SAMPLE")
                 let sample = try makeSampleVideo()
+                write("COMPOSING")
                 guard let head = plugin.loadHead(2) else { return write("FAIL head template missing") }
                 plugin.compose(source: sample, headImg: head, overlay: nil,
                                spotX: 0.5, spotY: 0.30, spotR: 0.26,
